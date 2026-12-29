@@ -56,6 +56,8 @@ class Kroner(unittest.TestCase):
         # 200,00 kr at 13,40 are 26,80; 1,25 kr at 14,00 are 17,5 cents.
         self.assertEqual(euro_cents(self.kroner(20000), 134000), 2680)
         self.assertEqual(euro_cents(self.kroner(125), 140000), 18)
+        # 100,5 cents: rounding half to even would give 100.
+        self.assertEqual(euro_cents(self.kroner(750), 134000), 101)
         self.assertEqual(euro_cents(expense(125, "Anna", ["Ben"]), 140000), 125)
 
     def test_the_rate_moves_kroner_and_leaves_euro_alone(self) -> None:
