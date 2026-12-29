@@ -6,12 +6,17 @@ import re
 from typing import Any
 
 from .model import (
+    KRONER,
     MAX_CENTS,
     MAX_NAME,
+    MAX_RATE,
     MAX_TITLE,
     MAX_TRAVELLERS,
+    MIN_RATE,
     MIN_TRAVELLERS,
     Entry,
+    Expense,
+    Repayment,
 )
 
 
@@ -28,13 +33,31 @@ _THOUSANDS = re.compile(r"([0-9]{1,3}(?:\.[0-9]{3})+)(?:,([0-9]{1,2}))?")
 _PLAIN = re.compile(r"([0-9]+)(?:[,.]([0-9]{1,2}))?")
 
 
-def cents(typed: str) -> int:
+_RATE = re.compile(r"([0-9]{1,3})(?:[,.]([0-9]{1,4}))?")
+
+
+def rate(typed: str) -> int | None:
+    """Euro for 100 kroner in ten-thousandths, or None where nothing was typed."""
     text = typed.replace("€", "").strip()
+    if not text:
+        return None
+    match = _RATE.fullmatch(text)
+    value = int(match[1]) * 10_000 + int((match[2] or "").ljust(4, "0")) if match else 0
+    if not MIN_RATE <= value <= MAX_RATE:
+        raise Invalid(
+            ["Der Kurs ist der Preis für 100 Kronen in Euro, zwischen 10 und 20, etwa 13,40."]
+        )
+    return value
+
+
+def cents(typed: str, kroner: bool = False) -> int:
+    currency, sign = ("Kronen", "kr") if kroner else ("Euro", "€")
+    text = typed.replace(sign, "").strip()
     if not text:
         raise Invalid(["Der Betrag fehlt."])
     match = _THOUSANDS.fullmatch(text) or _PLAIN.fullmatch(text)
     if match is None:
-        raise Invalid(["Der Betrag ist keine Zahl in Euro, zum Beispiel 12,50."])
+        raise Invalid([f"Der Betrag ist keine Zahl in {currency}, zum Beispiel 12,50."])
     whole, fraction = match.group(1).replace(".", "").lstrip("0"), match.group(2) or ""
     if len(whole) > len(str(MAX_CENTS)):
         value = MAX_CENTS + 1  # far too large, and too long to convert
@@ -43,7 +66,7 @@ def cents(typed: str) -> int:
     if value == 0:
         raise Invalid(["Der Betrag muss größer als 0 sein."])
     if value > MAX_CENTS:
-        raise Invalid(["Der Betrag ist zu groß (höchstens 1.000.000 €)."])
+        raise Invalid([f"Der Betrag ist zu groß (höchstens 1.000.000 {sign})."])
     return value
 
 
@@ -78,6 +101,25 @@ def settlement(data: Any) -> tuple[str, list[str]]:
     return title, travellers
 
 
+def new_settlement(data: Any) -> tuple[str, list[str], int | None]:
+    data = data if isinstance(data, dict) else {}
+    messages: list[str] = []
+    title = ""
+    travellers: list[str] = []
+    given: int | None = None
+    try:
+        title, travellers = settlement(data)
+    except Invalid as error:
+        messages.extend(error.messages)
+    try:
+        given = rate(line(data.get("rate")))
+    except Invalid as error:
+        messages.extend(error.messages)
+    if messages:
+        raise Invalid(messages)
+    return title, travellers, given
+
+
 def names(data: Any, count: int) -> tuple[str, list[str]]:
     """Corrected title and names of a settlement that has `count` travellers."""
     title, travellers = settlement(data)
@@ -86,12 +128,18 @@ def names(data: Any, count: int) -> tuple[str, list[str]]:
     return title, travellers
 
 
-def entry(data: Any, travellers: list[str], entry_id: str) -> Entry:
+def entry(data: Any, travellers: list[str], entry_id: str, has_rate: bool = False) -> Entry:
     data = data if isinstance(data, dict) else {}
     messages: list[str] = []
     amount = 0
+    currency = data.get("currency", "EUR")
+    kroner = currency == KRONER
+    if currency not in ("EUR", KRONER):
+        messages.append("Diese Währung gibt es nicht.")
+    elif kroner and not has_rate:
+        messages.append("Für Kronen fehlt der Kurs. Trag ihn zuerst bei der Abrechnung ein.")
     try:
-        amount = cents(line(data.get("amount")))
+        amount = cents(line(data.get("amount")), kroner)
     except Invalid as error:
         messages.extend(error.messages)
 
@@ -105,13 +153,16 @@ def entry(data: Any, travellers: list[str], entry_id: str) -> Entry:
             messages.append("Zurückgeben geht nur an eine andere Person.")
         if messages:
             raise Invalid(messages)
-        return {
+        repayment: Repayment = {
             "id": entry_id,
             "type": "repayment",
             "cents": amount,
             "from": str(sender),
             "to": str(recipient),
         }
+        if kroner:
+            repayment["currency"] = "DKK"
+        return repayment
 
     if data.get("type") != "expense":
         raise Invalid(["Diese Art von Eintrag gibt es nicht."])
@@ -128,7 +179,7 @@ def entry(data: Any, travellers: list[str], entry_id: str) -> Entry:
         messages.append("Niemand ist ausgewählt: für wen war die Ausgabe?")
     if messages:
         raise Invalid(messages)
-    return {
+    expense: Expense = {
         "id": entry_id,
         "type": "expense",
         "title": title,
@@ -136,3 +187,6 @@ def entry(data: Any, travellers: list[str], entry_id: str) -> Entry:
         "payer": str(payer),
         "participants": participants,
     }
+    if kroner:
+        expense["currency"] = "DKK"
+    return expense

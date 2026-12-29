@@ -11,7 +11,7 @@ from typing import Any, Callable
 
 from . import computing, forms, texts
 from .model import Entry, Settlement
-from .storage import Damaged, NotFound, Outdated, Storage, new_id
+from .storage import Damaged, NotFound, Outdated, RateNeeded, Storage, new_id
 
 HOST = "127.0.0.1"
 MAX_BODY = 64 * 1024
@@ -32,6 +32,7 @@ _HEADERS = {
 }
 _SETTLEMENTS = re.compile(r"/api/settlements")
 _SETTLEMENT = re.compile(r"/api/settlements/([0-9a-f]{32})")
+_RATE = re.compile(r"/api/settlements/([0-9a-f]{32})/rate")
 _ENTRIES = re.compile(r"/api/settlements/([0-9a-f]{32})/entries")
 _ENTRY = re.compile(r"/api/settlements/([0-9a-f]{32})/entries/([0-9a-f]{32})")
 
@@ -49,16 +50,18 @@ def summary(settlement: Settlement) -> dict[str, Any]:
 def view(settlement: Settlement) -> dict[str, Any]:
     """Everything the page shows of one settlement."""
     travellers = settlement["travellers"]
-    transfers = computing.transfers(computing.balances(travellers, settlement["entries"]))
+    rate = settlement.get("rate")
+    transfers = computing.transfers(computing.balances(travellers, settlement["entries"], rate))
     entries: list[dict[str, Any]] = []
     for entry in settlement["entries"]:
         shown: dict[str, Any] = dict(entry)
-        shown["amount"] = texts.euro(entry["cents"])
+        shown["amount"] = texts.amount(entry, rate)
         shown["typed"] = texts.number(entry["cents"])
         shown["heading"], shown["detail"] = texts.describe(entry, travellers)
         entries.append(shown)
     return {
         **summary(settlement),
+        "rate": "" if rate is None else texts.rate_typed(rate),
         "entries": entries,
         "transfers": [
             {"from": t.sender, "to": t.recipient, "amount": texts.euro(t.cents)} for t in transfers
@@ -115,7 +118,12 @@ class Handler(BaseHTTPRequestHandler):
         except NotFound:
             self._error(404, ["Das gibt es nicht (mehr). Lade die Seite neu."])
         except Outdated:
-            self._error(409, ["Die Namen wurden inzwischen geändert. Lade die Seite neu."])
+            self._error(409, ["Die Abrechnung wurde inzwischen geändert. Lade die Seite neu."])
+        except RateNeeded:
+            self._error(
+                400,
+                ["Es sind Beträge in Kronen eingetragen. Ohne Kurs geht es nicht."],
+            )
         except Damaged as error:
             self._error(
                 409,
@@ -173,8 +181,8 @@ class Handler(BaseHTTPRequestHandler):
     def _post(self) -> None:
         storage = self.server.storage
         if _SETTLEMENTS.fullmatch(self.path):
-            title, travellers = forms.settlement(self._body())
-            self._json(201, view(storage.create(title, travellers)))
+            title, travellers, rate = forms.new_settlement(self._body())
+            self._json(201, view(storage.create(title, travellers, rate)))
         elif match := _ENTRIES.fullmatch(self.path):
             entry = self._entry(match[1], new_id())
             self._json(201, view(storage.add_entry(match[1], entry)))
@@ -187,6 +195,10 @@ class Handler(BaseHTTPRequestHandler):
             count = len(storage.load(match[1])["travellers"])
             title, travellers = forms.names(self._body(), count)
             self._json(200, view(storage.rename(match[1], title, travellers)))
+        elif match := _RATE.fullmatch(self.path):
+            data = self._body()
+            typed = forms.line(data.get("rate") if isinstance(data, dict) else None)
+            self._json(200, view(storage.set_rate(match[1], forms.rate(typed))))
         elif match := _ENTRY.fullmatch(self.path):
             entry = self._entry(match[1], match[2])
             self._json(200, view(storage.change_entry(match[1], entry)))
@@ -202,8 +214,8 @@ class Handler(BaseHTTPRequestHandler):
     def _entry(self, settlement_id: str, entry_id: str) -> Entry:
         data = self._body()
         # Storage checks the entry again under its lock, should the names change meanwhile.
-        travellers = self.server.storage.load(settlement_id)["travellers"]
-        return forms.entry(data, travellers, entry_id)
+        settlement = self.server.storage.load(settlement_id)
+        return forms.entry(data, settlement["travellers"], entry_id, "rate" in settlement)
 
     def _body(self) -> Any:
         try:

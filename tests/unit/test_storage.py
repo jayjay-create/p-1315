@@ -11,7 +11,15 @@ from pathlib import Path
 from unittest import mock
 
 from urlaubskasse.model import Entry
-from urlaubskasse.storage import Damaged, NotFound, Outdated, Storage, default_folder, new_id
+from urlaubskasse.storage import (
+    Damaged,
+    NotFound,
+    Outdated,
+    RateNeeded,
+    Storage,
+    default_folder,
+    new_id,
+)
 
 # What one of two running programs does: wait until both are ready, then save.
 PROGRAM = """
@@ -54,6 +62,51 @@ class StorageTest(unittest.TestCase):
             self.assertEqual(default_folder(), self.folder)
         with mock.patch.dict("os.environ", {}, clear=True):
             self.assertEqual(default_folder(), Path.home() / "Documents" / "Urlaubskasse")
+
+    def test_a_rate_and_kroner_are_kept_in_a_newer_version(self) -> None:
+        created = self.storage.create("Bergsee", ["Anna", "Ben"])
+        self.assertIn(b'"version": 1', self.bytes_of(created["id"]))
+        self.assertNotIn(b"rate", self.bytes_of(created["id"]))
+        entry = expense("Eis")
+        entry["currency"] = "DKK"
+        with self.assertRaises(Outdated):
+            self.storage.add_entry(created["id"], entry)
+        self.storage.set_rate(created["id"], 134000)
+        self.storage.add_entry(created["id"], entry)
+        self.assertIn(b'"version": 2', self.bytes_of(created["id"]))
+        self.storage.rename(created["id"], "Bergsee", ["Anna", "Bruno"])
+        loaded = self.storage.load(created["id"])
+        self.assertEqual(loaded["rate"], 134000)
+        self.assertEqual(loaded["entries"][0]["currency"], "DKK")
+
+    def test_the_rate_stays_while_kroner_are_entered(self) -> None:
+        created = self.storage.create("Bergsee", ["Anna", "Ben"], 134000)
+        entry = expense("Eis")
+        entry["currency"] = "DKK"
+        self.storage.add_entry(created["id"], entry)
+        before = self.bytes_of(created["id"])
+        with self.assertRaises(RateNeeded):
+            self.storage.set_rate(created["id"], None)
+        self.assertEqual(self.bytes_of(created["id"]), before)
+        self.storage.delete_entry(created["id"], entry["id"])
+        self.storage.set_rate(created["id"], None)
+        self.assertIn(b'"version": 1', self.bytes_of(created["id"]))
+
+    def test_kroner_without_a_rate_are_a_damaged_file(self) -> None:
+        created = self.storage.create("Bergsee", ["Anna", "Ben"], 134000)
+        entry = expense("Eis")
+        entry["currency"] = "DKK"
+        self.storage.add_entry(created["id"], entry)
+        path = self.folder / f"{created['id']}.json"
+        sound = path.read_text(encoding="utf-8")
+        for broken in (
+            sound.replace('"rate": 134000', '"rate": 5'),
+            sound.replace('"rate": 134000,', "").replace('"version": 2', '"version": 1'),
+            sound.replace('"DKK"', '"SEK"'),
+        ):
+            path.write_text(broken, encoding="utf-8")
+            with self.assertRaises(Damaged):
+                self.storage.load(created["id"])
 
     def test_what_was_saved_is_loaded_again(self) -> None:
         created = self.storage.create("Bergsee", ["Anna", "Ben"])
