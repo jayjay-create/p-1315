@@ -8,12 +8,21 @@ from typing import Literal, TypedDict, Union
 # traveller; 16 is still answered at once.
 MAX_TRAVELLERS = 16
 MIN_TRAVELLERS = 2
-MAX_CENTS = 100_000_000  # 1,000,000.00 euro
+MAX_CENTS = 100_000_000  # 1,000,000.00 in either currency
+# A rate is the price of 100 Danish kroner in ten-thousandths of a euro. The limits
+# refuse a rate typed the other way round, as kroner for one euro.
+MIN_RATE = 100_000  # 10 euro
+MAX_RATE = 200_000  # 20 euro
+KRONER = "DKK"
 MAX_NAME = 40
 MAX_TITLE = 100
 
 
-class Expense(TypedDict):
+class _Currency(TypedDict, total=False):
+    currency: Literal["DKK"]  # absent means euro
+
+
+class Expense(_Currency):
     id: str
     type: Literal["expense"]
     title: str
@@ -23,15 +32,24 @@ class Expense(TypedDict):
 
 
 # "from" is a keyword, so this one cannot be written as a class.
-Repayment = TypedDict(
-    "Repayment",
+_Repayment = TypedDict(
+    "_Repayment",
     {"id": str, "type": Literal["repayment"], "cents": int, "from": str, "to": str},
 )
+
+
+class Repayment(_Repayment, total=False):
+    currency: Literal["DKK"]
+
 
 Entry = Union[Expense, Repayment]
 
 
-class Settlement(TypedDict):
+class _Rate(TypedDict, total=False):
+    rate: int
+
+
+class Settlement(_Rate):
     version: int
     id: str
     title: str

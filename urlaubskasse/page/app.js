@@ -108,17 +108,41 @@ function field(label, control) {
   return el("div", { className: "field" }, el("label", {}, label, control));
 }
 
+const RATE_LABEL = "Kurs: Euro für 100 Kronen";
+
+function rateInput(value) {
+  return el("input", { type: "text", name: "rate", inputMode: "decimal", placeholder: "z. B. 13,40", value });
+}
+
+function ratePage(settlement) {
+  const back = "#/s/" + settlement.id;
+  const rate = rateInput(settlement.rate);
+  show(
+    el("h1", { textContent: settlement.rate ? "Kurs ändern" : "Kurs eintragen" }),
+    form([field(RATE_LABEL, rate)], async () => {
+      await api(`settlements/${settlement.id}/rate`, "PUT", { rate: rate.value });
+      go(back);
+    }, back));
+  rate.focus();
+}
+
 function newPage() {
   const title = el("input", { type: "text", name: "title" });
   const travellers = el("textarea", { name: "travellers", rows: 7 });
+  const rate = rateInput("");
   show(
     el("h1", { textContent: "Neue Abrechnung" }),
     form(
-      [field("Name der Reise", title), field("Wer ist dabei? (ein Name pro Zeile)", travellers)],
+      [
+        field("Name der Reise", title),
+        field("Wer ist dabei? (ein Name pro Zeile)", travellers),
+        field(RATE_LABEL + " (leer lassen, wenn ihr nur in Euro zahlt)", rate),
+      ],
       async () => {
         const created = await api("settlements", "POST", {
           title: title.value,
           travellers: travellers.value.split("\n"),
+          rate: rate.value,
         });
         go("#/s/" + created.id);
       },
@@ -194,21 +218,23 @@ function settlementPage(settlement) {
     el("h1", { textContent: cards.length ? `${settlement.title}: so seid ihr quitt` : settlement.title }),
     cards.length ? el("div", { className: "cards" }, ...cards) : null,
     state ? el("p", { textContent: state }) : null,
+    settlement.rate ? el("p", { className: "rate", textContent: `Kurs: 100 Kronen = ${settlement.rate} €` }) : null,
     el("div", { className: "actions" },
       button("Ausgabe eintragen", () => go(base + "/expense")),
       button("Rückzahlung eintragen", () => go(base + "/repayment"), "quiet"),
       empty ? null : button("Text kopieren", () => copy(settlement.text, copied), "quiet"),
-      button("Namen ändern", () => go(base + "/names"), "quiet")),
+      button("Namen ändern", () => go(base + "/names"), "quiet"),
+      button(settlement.rate ? "Kurs ändern" : "Kurs eintragen", () => go(base + "/rate"), "quiet")),
     copied,
     el("ul", {}, ...rows));
 }
 
-function choices(legend, type, name, names, checked) {
+function choices(legend, type, name, names, checked, labels = names) {
   const inputs = names.map((value) => el("input", { type, name, value, checked: checked.includes(value) }));
   const node = el("fieldset", { className: "field" },
     el("legend", { textContent: legend }),
     el("div", { className: "choices" },
-      ...inputs.map((input) => el("label", {}, input, input.value))));
+      ...inputs.map((input, index) => el("label", {}, input, labels[index]))));
   return { node, values: () => inputs.filter((input) => input.checked).map((input) => input.value) };
 }
 
@@ -219,7 +245,25 @@ function entryPage(settlement, type, entry) {
     type: "text", name: "amount", inputMode: "decimal", className: "amount",
     placeholder: "0,00", value: entry ? entry.typed : "",
   });
-  const fields = [field("Betrag in Euro", amount)];
+  const amountName = document.createTextNode("Betrag in Euro");
+  const amountField = el("div", { className: "field" }, el("label", {}, amountName, amount));
+  const fields = [amountField];
+  // Without a rate there is nothing to choose, only the way to enter one.
+  let currency = null;
+  if (settlement.rate) {
+    currency = choices("Währung", "radio", "currency", ["EUR", "DKK"],
+      [entry?.currency || "EUR"], ["Euro", "Kronen"]);
+    const name = () => {
+      amountName.textContent = currency.values()[0] === "DKK" ? "Betrag in Kronen" : "Betrag in Euro";
+    };
+    currency.node.addEventListener("change", name);
+    name();
+    fields.push(currency.node);
+  } else {
+    fields.push(el("p", {}, "In Kronen bezahlt? ",
+      link("Trag zuerst den Kurs ein", back + "/rate"), "."));
+  }
+  const money = () => ({ amount: amount.value, currency: currency?.values()[0] });
   let data;
   if (type === "expense") {
     const title = el("input", { type: "text", name: "title", value: entry ? entry.title : "" });
@@ -228,14 +272,14 @@ function entryPage(settlement, type, entry) {
       entry ? entry.participants : names);
     fields.push(field("Wofür?", title), payer.node, participants.node);
     data = () => ({
-      type, amount: amount.value, title: title.value,
+      type, ...money(), title: title.value,
       payer: payer.values()[0], participants: participants.values(),
     });
   } else {
     const from = choices("Wer hat zurückgegeben?", "radio", "from", names, entry ? [entry.from] : []);
     const to = choices("An wen?", "radio", "to", names, entry ? [entry.to] : []);
     fields.push(from.node, to.node);
-    data = () => ({ type, amount: amount.value, from: from.values()[0], to: to.values()[0] });
+    data = () => ({ type, ...money(), from: from.values()[0], to: to.values()[0] });
   }
   const what = type === "expense" ? "Ausgabe" : "Rückzahlung";
   const path = `settlements/${settlement.id}/entries` + (entry ? "/" + entry.id : "");
@@ -261,6 +305,7 @@ async function route() {
     if (page !== "s") return listPage(data);
     if (action === "expense" || action === "repayment") return entryPage(data, action, null);
     if (action === "names") return namesPage(data);
+    if (action === "rate") return ratePage(data);
     if (action === "edit") {
       const entry = data.entries.find((candidate) => candidate.id === entryId);
       if (entry) return entryPage(data, entry.type, entry);

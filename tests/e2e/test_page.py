@@ -127,6 +127,43 @@ class PageTest(unittest.TestCase):
         self.page.reload()
         expect(rows).to_have_count(2)
 
+    def test_kroner_with_a_rate(self) -> None:
+        self.create()
+        self.click("Ausgabe eintragen")
+        expect(self.page.get_by_role("group", name="Währung")).to_have_count(0)
+        self.page.get_by_role("link", name="Trag zuerst den Kurs ein").click()
+        self.page.get_by_label("Euro für 100 Kronen").fill("13,40")
+        self.click("Speichern")
+        expect(self.page.get_by_text("100 Kronen = 13,40 €")).to_be_visible()
+
+        self.click("Ausgabe eintragen")
+        expect(self.page.get_by_label("Euro", exact=True)).to_be_checked()
+        self.choose("Währung", "Kronen")
+        self.page.get_by_label("Betrag in Kronen").fill("300")
+        self.page.get_by_label("Wofür?").fill("Fähre")
+        self.choose("Wer hat bezahlt?", "Anna")
+        self.click("Speichern")
+        rows = self.page.locator("li")
+        expect(rows).to_contain_text(["300,00 kr = 40,20 €"])
+
+        self.click("Rückzahlung eintragen")
+        self.choose("Währung", "Kronen")
+        self.page.get_by_label("Betrag in Kronen").fill("100")
+        self.choose("Wer hat zurückgegeben?", "Ben")
+        self.choose("An wen?", "Anna")
+        self.click("Speichern")
+        expect(rows).to_contain_text(["300,00 kr", "100,00 kr = 13,40 €"])
+
+        self.click("Kurs ändern")
+        self.page.get_by_label("Euro für 100 Kronen").fill("15")
+        self.click("Speichern")
+        expect(rows).to_contain_text(["300,00 kr = 45,00 €", "100,00 kr = 15,00 €"])
+        expect(self.page.locator(".card")).to_contain_text(["15,00 €"])
+
+        rows.filter(has_text="Fähre").get_by_role("button", name="Ändern").click()
+        expect(self.page.get_by_label("Kronen", exact=True)).to_be_checked()
+        expect(self.page.get_by_label("Betrag in Kronen")).to_have_value("300,00")
+
     def test_a_mistyped_name_is_corrected_everywhere(self) -> None:
         self.create("Bregsee", ["Anna", "Brnuo"])
         self.enter("10", "Eis", "Brnuo")

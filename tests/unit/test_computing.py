@@ -6,7 +6,7 @@ import itertools
 import random
 import unittest
 
-from urlaubskasse.computing import Transfer, balances, shares, transfers
+from urlaubskasse.computing import Transfer, balances, euro_cents, shares, transfers
 from urlaubskasse.model import Entry
 
 NAMES = ["Anna", "Ben", "Clara", "David", "Emil", "Frieda"]
@@ -44,6 +44,25 @@ def most_zero_groups(values: list[int]) -> int:
                 rest = [v for i, v in enumerate(others) if i not in chosen]
                 best = max(best, 1 + most_zero_groups(rest))
     return best
+
+
+class Kroner(unittest.TestCase):
+    def kroner(self, cents: int) -> Entry:
+        entry = expense(cents, "Anna", ["Anna", "Ben"])
+        entry["currency"] = "DKK"
+        return entry
+
+    def test_counts_at_the_rate_rounded_half_up(self) -> None:
+        # 200,00 kr at 13,40 are 26,80; 1,25 kr at 14,00 are 17,5 cents.
+        self.assertEqual(euro_cents(self.kroner(20000), 134000), 2680)
+        self.assertEqual(euro_cents(self.kroner(125), 140000), 18)
+        self.assertEqual(euro_cents(expense(125, "Anna", ["Ben"]), 140000), 125)
+
+    def test_the_rate_moves_kroner_and_leaves_euro_alone(self) -> None:
+        entries = [self.kroner(20000), expense(1000, "Ben", ["Anna", "Ben"])]
+        names = ["Anna", "Ben"]
+        self.assertEqual(balances(names, entries, 134000), {"Anna": 840, "Ben": -840})
+        self.assertEqual(balances(names, entries, 150000), {"Anna": 1000, "Ben": -1000})
 
 
 class Shares(unittest.TestCase):

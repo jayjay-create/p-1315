@@ -31,6 +31,7 @@ p { margin-bottom: 16px; }
   container-type: inline-size;
 }
 
+.rate { margin-top: 16px; }
 .card span { font-size: 22px; }
 
 .card strong {
@@ -75,7 +76,8 @@ li {
 
 li .what { flex: 1 1 220px; min-width: 0; }
 li small { display: block; color: #4d6b60; font-size: 15px; }
-li strong { font-size: 28px; margin-left: auto; white-space: nowrap; }
+/* wraps only around the "=" of kroner and euro: each amount holds its unit */
+li strong { font-size: 28px; margin-left: auto; text-align: right; }
 li .row-actions { display: flex; gap: 8px; }
 
 label, legend { display: block; font-size: 22px; font-weight: 700; padding: 0; }

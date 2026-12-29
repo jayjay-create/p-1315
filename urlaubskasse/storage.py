@@ -21,17 +21,23 @@ from pathlib import Path
 from typing import Any
 
 from .model import (
+    KRONER,
     MAX_CENTS,
     MAX_NAME,
+    MAX_RATE,
     MAX_TITLE,
     MAX_TRAVELLERS,
+    MIN_RATE,
     MIN_TRAVELLERS,
     Entry,
     Settlement,
 )
 
 FOLDER_VARIABLE = "URLAUBSKASSE_DIR"
+# A settlement with a rate is written as version 2, so that a program that knows no
+# kroner reports the file as damaged instead of counting them as euro.
 VERSION = 1
+VERSION_WITH_RATE = 2
 _ID = re.compile(r"[0-9a-f]{32}")
 
 
@@ -48,7 +54,11 @@ class NotFound(Exception):
 
 
 class Outdated(Exception):
-    """A change that no longer fits the names in the settlement."""
+    """A change that no longer fits the settlement."""
+
+
+class RateNeeded(Exception):
+    """The rate cannot be removed while amounts in kroner are entered."""
 
 
 def default_folder() -> Path:
@@ -93,7 +103,9 @@ class Storage:
             raise NotFound(settlement_id)
         return self._read(path)
 
-    def create(self, title: str, travellers: builtins.list[str]) -> Settlement:
+    def create(
+        self, title: str, travellers: builtins.list[str], rate: int | None = None
+    ) -> Settlement:
         settlement: Settlement = {
             "version": VERSION,
             "id": new_id(),
@@ -102,6 +114,7 @@ class Storage:
             "travellers": travellers,
             "entries": [],
         }
+        _with_rate(settlement, rate)
         with self._locked():
             self._write(settlement)
         return settlement
@@ -120,6 +133,15 @@ class Storage:
                 else:
                     entry["from"], entry["to"] = names[entry["from"]], names[entry["to"]]
             settlement["title"], settlement["travellers"] = title, travellers
+            self._write(settlement)
+        return settlement
+
+    def set_rate(self, settlement_id: str, rate: int | None) -> Settlement:
+        with self._locked():
+            settlement = self.load(settlement_id)
+            if rate is None and any("currency" in entry for entry in settlement["entries"]):
+                raise RateNeeded(settlement_id)
+            _with_rate(settlement, rate)
             self._write(settlement)
         return settlement
 
@@ -187,6 +209,15 @@ class Storage:
         return settlement
 
 
+def _with_rate(settlement: Settlement, rate: int | None) -> None:
+    if rate is None:
+        settlement.pop("rate", None)
+        settlement["version"] = VERSION
+    else:
+        settlement["rate"] = rate
+        settlement["version"] = VERSION_WITH_RATE
+
+
 def _position(settlement: Settlement, entry_id: str) -> int:
     for position, entry in enumerate(settlement["entries"]):
         if entry["id"] == entry_id:
@@ -195,8 +226,8 @@ def _position(settlement: Settlement, entry_id: str) -> int:
 
 
 def _fits(entry: Entry, settlement: Settlement) -> None:
-    # The names may have been corrected since the entry was checked against them.
-    if not _entry(entry, settlement["travellers"]):
+    # Names or rate may have changed since the entry was checked against them.
+    if not _entry(entry, settlement["travellers"], "rate" in settlement):
         raise Outdated(settlement["id"])
 
 
@@ -216,11 +247,13 @@ def _names(value: Any, least: int) -> bool:
     )
 
 
-def _entry(entry: Any, travellers: list[str]) -> bool:
+def _entry(entry: Any, travellers: list[str], has_rate: bool) -> bool:
     if not isinstance(entry, dict) or not isinstance(entry.get("id"), str):
         return False
     cents = entry.get("cents")
     if type(cents) is not int or not 0 < cents <= MAX_CENTS:
+        return False
+    if "currency" in entry and not (has_rate and entry["currency"] == KRONER):
         return False
     if entry.get("type") == "expense":
         participants = entry.get("participants")
@@ -238,7 +271,12 @@ def _entry(entry: Any, travellers: list[str]) -> bool:
 
 def _checked(data: Any) -> Settlement | None:
     """The data as a settlement, or None where it is not one this version knows."""
-    if not isinstance(data, dict) or data.get("version") != VERSION:
+    if not isinstance(data, dict):
+        return None
+    has_rate = "rate" in data
+    if data.get("version") != (VERSION_WITH_RATE if has_rate else VERSION):
+        return None
+    if has_rate and not (type(data["rate"]) is int and MIN_RATE <= data["rate"] <= MAX_RATE):
         return None
     travellers, entries = data.get("travellers"), data.get("entries")
     if not (
@@ -249,7 +287,7 @@ def _checked(data: Any) -> Settlement | None:
         and isinstance(travellers, list)
         and _names(travellers, MIN_TRAVELLERS)
         and isinstance(entries, list)
-        and all(_entry(entry, travellers) for entry in entries)
+        and all(_entry(entry, travellers, has_rate) for entry in entries)
         and len({entry["id"] for entry in entries}) == len(entries)
     ):
         return None

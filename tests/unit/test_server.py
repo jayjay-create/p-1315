@@ -76,6 +76,39 @@ class ServerTest(unittest.TestCase):
             **changes,
         }
 
+    def test_kroner_are_settled_in_euro_at_the_rate(self) -> None:
+        one = f"/api/settlements/{self.create()}"
+        kroner = self.expense(amount="200 kr", currency="DKK")
+        before = self.saved()
+        status, answer = self.request("POST", f"{one}/entries", kroner)
+        self.assertEqual(status, 400)
+        self.assertEqual(self.saved(), before)
+        for implausible in ("7,46", "746", "abc", "13,40001"):
+            status, answer = self.request("PUT", f"{one}/rate", {"rate": implausible})
+            self.assertEqual(status, 400, implausible)
+        self.assertEqual(self.saved(), before)
+
+        status, answer = self.request("PUT", f"{one}/rate", {"rate": "13,4"})
+        self.assertEqual((status, answer["rate"]), (200, "13,40"))
+        status, answer = self.request("POST", f"{one}/entries", kroner)
+        self.assertEqual(status, 201)
+        self.assertEqual(answer["entries"][0]["typed"], "200,00")
+        self.assertIn("Ben schickt Anna 13,40 €", answer["text"])
+        self.assertIn("- Boot: 200,00 kr = 26,80 € (", answer["text"])
+        status, answer = self.request("PUT", f"{one}/rate", {"rate": "15"})
+        self.assertIn("Ben schickt Anna 15,00 €", answer["text"])
+        status, answer = self.request("PUT", f"{one}/rate", {"rate": ""})
+        self.assertEqual(status, 400)
+        status, answer = self.request("POST", f"{one}/entries", self.expense(currency="SEK"))
+        self.assertEqual(status, 400)
+
+    def test_a_rate_given_at_the_start(self) -> None:
+        data = {"title": "Meer", "travellers": ["Anna", "Ben"], "rate": "1"}
+        status, answer = self.request("POST", "/api/settlements", data)
+        self.assertEqual((status, self.saved()), (400, {}))
+        status, answer = self.request("POST", "/api/settlements", {**data, "rate": "13,40"})
+        self.assertEqual((status, answer["rate"]), (201, "13,40"))
+
     def test_enter_change_delete(self) -> None:
         base = f"/api/settlements/{self.create()}/entries"
         status, answer = self.request("POST", base, self.expense(amount=" 1.234,5 € "))

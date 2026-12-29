@@ -55,6 +55,11 @@ program. Everything you have saved stays.
 - In the evening, click "Ausgabe eintragen" for everything that was paid: the amount,
   what for, who paid, and for whom. Everybody is ticked; untick who does not take
   part. The payer need not take part. A bill with both wine and food is two expenses.
+- For a trip where you also pay in Danish kroner, type the rate as the price of 100
+  kroner in euro, for example 13,40, when creating the settlement or later with "Kurs
+  eintragen". Then choose "Kronen" for an expense or repayment paid in kroner; "Euro"
+  is preselected. Everybody is settled in euro. "Kurs ändern" converts all kroner
+  amounts of the settlement anew.
 - When somebody has already paid money back, click "Rückzahlung eintragen".
 - A mistake is put right with "Ändern" or "Löschen" next to the entry. What is
   deleted is gone.
@@ -94,7 +99,8 @@ followed by the return key:
 
 - Only you enter things; the others cannot.
 - There is no app for phones.
-- Euro only, no other currencies.
+- No currencies other than euro and Danish kroner. It fetches no rate, knows one rate
+  per settlement and no bank fees.
 - Everybody taking part in an expense pays the same share. For unequal shares, enter
   two expenses.
 - It sends nothing and pays nothing by itself.

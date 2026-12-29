@@ -20,18 +20,29 @@ def shares(cents: int, participants: Sequence[str]) -> dict[str, int]:
     return {name: each + (1 if i < leftover else 0) for i, name in enumerate(participants)}
 
 
-def balances(travellers: Sequence[str], entries: Sequence[Entry]) -> dict[str, int]:
+def euro_cents(entry: Entry, rate: int | None) -> int:
+    """What an entry counts in euro cents, kroner rounded half up."""
+    if "currency" not in entry:
+        return entry["cents"]
+    assert rate is not None, "kroner are only stored beside a rate"
+    return (entry["cents"] * rate + 500_000) // 1_000_000
+
+
+def balances(
+    travellers: Sequence[str], entries: Sequence[Entry], rate: int | None = None
+) -> dict[str, int]:
     """What each traveller is owed (positive) or owes (negative)."""
     balance = {name: 0 for name in travellers}
     for entry in entries:
+        cents = euro_cents(entry, rate)
         if entry["type"] == "expense":
-            balance[entry["payer"]] += entry["cents"]
+            balance[entry["payer"]] += cents
             taking_part = [name for name in travellers if name in entry["participants"]]
-            for name, share in shares(entry["cents"], taking_part).items():
+            for name, share in shares(cents, taking_part).items():
                 balance[name] -= share
         else:
-            balance[entry["from"]] += entry["cents"]
-            balance[entry["to"]] -= entry["cents"]
+            balance[entry["from"]] += cents
+            balance[entry["to"]] -= cents
     return balance
 
 
