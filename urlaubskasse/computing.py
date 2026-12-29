@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import NamedTuple, cast
+from typing import NamedTuple
 
-from .model import Entry, Expense, Repayment
+from .model import Entry
 
 
 class Transfer(NamedTuple):
@@ -25,15 +25,13 @@ def balances(travellers: Sequence[str], entries: Sequence[Entry]) -> dict[str, i
     balance = {name: 0 for name in travellers}
     for entry in entries:
         if entry["type"] == "expense":
-            expense = cast(Expense, entry)
-            balance[expense["payer"]] += expense["cents"]
-            taking_part = [name for name in travellers if name in expense["participants"]]
-            for name, share in shares(expense["cents"], taking_part).items():
+            balance[entry["payer"]] += entry["cents"]
+            taking_part = [name for name in travellers if name in entry["participants"]]
+            for name, share in shares(entry["cents"], taking_part).items():
                 balance[name] -= share
         else:
-            repayment = cast(Repayment, entry)
-            balance[repayment["from"]] += repayment["cents"]
-            balance[repayment["to"]] -= repayment["cents"]
+            balance[entry["from"]] += entry["cents"]
+            balance[entry["to"]] -= entry["cents"]
     return balance
 
 

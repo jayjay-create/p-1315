@@ -3,22 +3,31 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import cast
 
 from .computing import Transfer
-from .model import Expense, Repayment, Settlement
+from .model import Entry, Settlement
+
+
+def number(cents: int, thousands: str = "") -> str:
+    """The amount as it is typed: "1234,50", or with a separator "1.234,50"."""
+    whole, fraction = divmod(cents, 100)
+    grouped = f"{whole:,}".replace(",", thousands)
+    return f"{grouped},{fraction:02d}"
 
 
 def euro(cents: int) -> str:
-    whole, fraction = divmod(cents, 100)
-    grouped = f"{whole:,}".replace(",", ".")
-    return f"{grouped},{fraction:02d}\u00a0€"
+    return number(cents, ".") + "\u00a0€"
 
 
-def for_whom(participants: Sequence[str], travellers: Sequence[str]) -> str:
-    if len(participants) == len(travellers):
-        return "für alle"
-    return "für " + ", ".join(participants)
+def describe(entry: Entry, travellers: Sequence[str]) -> tuple[str, str]:
+    """Heading of an entry, and who paid or gave it and for or to whom."""
+    if entry["type"] == "repayment":
+        return "Zurückgegeben", f"{entry['from']} an {entry['to']}"
+    if len(entry["participants"]) == len(travellers):
+        whom = "für alle"
+    else:
+        whom = "für " + ", ".join(entry["participants"])
+    return entry["title"], f"{entry['payer']} hat bezahlt, {whom}"
 
 
 def message(settlement: Settlement, transfers: list[Transfer]) -> str:
@@ -31,17 +40,6 @@ def message(settlement: Settlement, transfers: list[Transfer]) -> str:
     if settlement["entries"]:
         lines += ["", "Alle Einträge:"]
     for entry in settlement["entries"]:
-        if entry["type"] == "expense":
-            expense = cast(Expense, entry)
-            whom = for_whom(expense["participants"], settlement["travellers"])
-            lines.append(
-                f"- {expense['title']}: {euro(expense['cents'])} "
-                f"({expense['payer']} hat bezahlt, {whom})"
-            )
-        else:
-            repayment = cast(Repayment, entry)
-            lines.append(
-                f"- Zurückgegeben: {euro(repayment['cents'])} "
-                f"({repayment['from']} an {repayment['to']})"
-            )
+        heading, detail = describe(entry, settlement["travellers"])
+        lines.append(f"- {heading}: {euro(entry['cents'])} ({detail})")
     return "\n".join(lines).replace("\u00a0", " ")

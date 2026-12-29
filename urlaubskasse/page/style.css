@@ -15,7 +15,6 @@ main { max-width: 1028px; margin: 0 auto; padding: 40px 24px 80px; }
 h1 { font-size: 40px; line-height: 1.2; margin-bottom: 24px; }
 a { color: #4d6b60; }
 .back { display: inline-block; margin-bottom: 16px; }
-.muted { color: #4d6b60; }
 p { margin-bottom: 16px; }
 
 .cards {
@@ -83,7 +82,7 @@ label, legend { display: block; font-size: 22px; font-weight: 700; padding: 0; }
 fieldset { border: 0; padding: 0; min-width: 0; }
 .field { margin-bottom: 28px; }
 
-input[type="text"], textarea, select {
+input[type="text"], textarea {
   font: inherit;
   color: inherit;
   width: 100%;

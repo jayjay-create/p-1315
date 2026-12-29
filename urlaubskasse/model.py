@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TypedDict, Union
+from typing import Literal, TypedDict, Union
 
 # The exact search for the fewest transfers doubles its work with every
 # traveller; 16 is still answered at once.
@@ -15,7 +15,7 @@ MAX_TITLE = 100
 
 class Expense(TypedDict):
     id: str
-    type: str  # "expense"
+    type: Literal["expense"]
     title: str
     cents: int
     payer: str
@@ -23,7 +23,10 @@ class Expense(TypedDict):
 
 
 # "from" is a keyword, so this one cannot be written as a class.
-Repayment = TypedDict("Repayment", {"id": str, "type": str, "cents": int, "from": str, "to": str})
+Repayment = TypedDict(
+    "Repayment",
+    {"id": str, "type": Literal["repayment"], "cents": int, "from": str, "to": str},
+)
 
 Entry = Union[Expense, Repayment]
 

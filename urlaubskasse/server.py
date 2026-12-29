@@ -6,10 +6,10 @@ import json
 import re
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib import resources
-from typing import Any, Callable, cast
+from typing import Any, Callable
 
 from . import computing, forms, texts
-from .model import MAX_TRAVELLERS, Entry, Expense, Repayment, Settlement
+from .model import Entry, Settlement
 from .storage import Damaged, NotFound, Storage, new_id
 
 HOST = "127.0.0.1"
@@ -53,16 +53,8 @@ def view(settlement: Settlement) -> dict[str, Any]:
     for entry in settlement["entries"]:
         shown: dict[str, Any] = dict(entry)
         shown["amount"] = texts.euro(entry["cents"])
-        shown["typed"] = texts.euro(entry["cents"]).replace(".", "").split("\u00a0")[0]
-        if entry["type"] == "expense":
-            expense = cast(Expense, entry)
-            whom = texts.for_whom(expense["participants"], travellers)
-            shown["heading"] = expense["title"]
-            shown["detail"] = f"{expense['payer']} hat bezahlt, {whom}"
-        else:
-            repayment = cast(Repayment, entry)
-            shown["heading"] = "Zurückgegeben"
-            shown["detail"] = f"{repayment['from']} an {repayment['to']}"
+        shown["typed"] = texts.number(entry["cents"])
+        shown["heading"], shown["detail"] = texts.describe(entry, travellers)
         entries.append(shown)
     return {
         **summary(settlement),
@@ -75,10 +67,8 @@ def view(settlement: Settlement) -> dict[str, Any]:
 
 
 class Server(ThreadingHTTPServer):
-    daemon_threads = True
-
-    def __init__(self, storage: Storage, port: int = 0) -> None:
-        super().__init__((HOST, port), Handler)
+    def __init__(self, storage: Storage) -> None:
+        super().__init__((HOST, 0), Handler)
         self.storage = storage
 
     @property
@@ -156,7 +146,6 @@ class Handler(BaseHTTPRequestHandler):
                     "settlements": [summary(s) for s in settlements],
                     "damaged": damaged,
                     "folder": str(self.server.storage.folder),
-                    "maxTravellers": MAX_TRAVELLERS,
                 },
             )
         elif match := _SETTLEMENT.fullmatch(self.path):
