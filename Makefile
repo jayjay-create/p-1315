@@ -23,12 +23,48 @@ check:
 .PHONY: test-one
 
 test-one:
-	@echo "test-one: the check class unit is not set up yet"; exit 1
+	@test -n "$(NAME)" || { echo "test-one: give NAME=<test name>"; exit 1; }
+	uv run python -m unittest "$(NAME)"
 
 .PHONY: fmt-write
 
 fmt-write:
-	@echo "fmt-write: the check class format is not set up yet"; exit 1
+	uv run ruff format .
+
+.PHONY: fmt fmt-file lint lint-file types test-unit test-file test-e2e scan-secrets scan-deps
+
+fmt:
+	uv run ruff format --check .
+
+fmt-file:
+	@test -n "$(FILE)" || { echo "fmt-file: give FILE=<path>"; exit 1; }
+	uv run ruff format --check --force-exclude "$(FILE)"
+
+lint:
+	uv run ruff check .
+
+lint-file:
+	@test -n "$(FILE)" || { echo "lint-file: give FILE=<path>"; exit 1; }
+	uv run ruff check --force-exclude "$(FILE)"
+
+types:
+	uv run mypy
+
+test-unit:
+	uv run python -m unittest discover -s tests/unit -t .
+
+test-file:
+	@test -n "$(FILE)" || { echo "test-file: give FILE=<path>"; exit 1; }
+	uv run python -m unittest "$(FILE)"
+
+test-e2e:
+	uv run python -m unittest discover -s tests/e2e -t .
+
+scan-secrets:
+	gitleaks git --redact --no-banner
+
+scan-deps:
+	uv run pip-audit
 
 .PHONY: services-up
 

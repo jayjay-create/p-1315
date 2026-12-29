@@ -1,0 +1,131 @@
+* { box-sizing: border-box; margin: 0; }
+
+body {
+  background: #ffffff;
+  color: #12382b;
+  font-family: "Avenir Next", "Avenir", system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  font-size: 19px;
+  overflow-wrap: anywhere;
+}
+
+/* 980 px of content plus the padding on both sides */
+main { max-width: 1028px; margin: 0 auto; padding: 40px 24px 80px; }
+
+h1 { font-size: 40px; line-height: 1.2; margin-bottom: 24px; }
+a { color: #4d6b60; }
+.back { display: inline-block; margin-bottom: 16px; }
+p { margin-bottom: 16px; }
+
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
+  gap: 20px;
+}
+
+.card {
+  background: #e9faf1;
+  border-top: 12px solid #ffb347;
+  border-radius: 28px 28px 28px 6px;
+  padding: 26px;
+  container-type: inline-size;
+}
+
+.card span { font-size: 22px; }
+
+.card strong {
+  display: block;
+  margin-top: 8px;
+  color: #0b8a57;
+  line-height: 1.1;
+  white-space: nowrap;
+  /* 64 px, smaller only where the amount would not fit into its card */
+  font-size: min(64px, calc(100cqi / (var(--characters) * 0.6)));
+}
+
+.actions { display: flex; flex-wrap: wrap; gap: 16px; margin: 32px 0; }
+
+button {
+  font: inherit;
+  font-size: 22px;
+  font-weight: 700;
+  cursor: pointer;
+  background: #ffb347;
+  color: #3b2200;
+  border: 2px solid #ffb347;
+  border-radius: 99px;
+  padding: 16px 32px;
+}
+
+button.quiet { background: #ffffff; color: #12382b; }
+button.small { font-size: 16px; padding: 4px 16px; border-color: #b9efd3; }
+button:disabled { opacity: 0.6; cursor: default; }
+
+ul { list-style: none; padding: 0; }
+
+li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 14px 0;
+  border-bottom: 2px dotted #b9efd3;
+}
+
+li .what { flex: 1 1 220px; min-width: 0; }
+li small { display: block; color: #4d6b60; font-size: 15px; }
+li strong { font-size: 28px; margin-left: auto; white-space: nowrap; }
+li .row-actions { display: flex; gap: 8px; }
+
+label, legend { display: block; font-size: 22px; font-weight: 700; padding: 0; }
+fieldset { border: 0; padding: 0; min-width: 0; }
+.field { margin-bottom: 28px; }
+
+input[type="text"], textarea {
+  font: inherit;
+  color: inherit;
+  width: 100%;
+  margin-top: 8px;
+  padding: 12px 18px;
+  background: #e9faf1;
+  border: 2px solid #b9efd3;
+  border-radius: 28px 28px 28px 6px;
+}
+
+input.amount { font-size: 64px; font-weight: 700; color: #0b8a57; }
+
+.choices { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px; }
+
+.choices label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 19px;
+  font-weight: 400;
+  padding: 10px 20px;
+  background: #e9faf1;
+  border: 2px solid #e9faf1;
+  border-radius: 99px;
+  cursor: pointer;
+}
+
+.choices label:has(:checked) { border-color: #0b8a57; }
+.choices input { accent-color: #0b8a57; width: 18px; height: 18px; }
+
+.notice {
+  background: #fff3e0;
+  border-top: 12px solid #ffb347;
+  border-radius: 28px 28px 28px 6px;
+  padding: 20px 26px;
+  margin-bottom: 24px;
+}
+
+.notice p:last-child { margin-bottom: 0; }
+
+textarea.copy { min-height: 16em; margin-bottom: 24px; }
+
+@media (max-width: 600px) {
+  h1 { font-size: 32px; }
+  input.amount { font-size: 44px; }
+}
