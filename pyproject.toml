@@ -1,0 +1,26 @@
+[project]
+name = "urlaubskasse"
+version = "0.1.0"
+description = "Keep track of who owes whom after a shared holiday"
+readme = "README.md"
+# The system Python of macOS is 3.9, and the program may be started with it.
+requires-python = ">=3.9"
+dependencies = []
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+
+[tool.mypy]
+strict = true
+files = ["urlaubskasse", "tests"]
+
+[dependency-groups]
+dev = [
+    "mypy>=1.19.1",
+    "pip-audit>=2.9.0",
+    "playwright>=1.60.0",
+    "ruff>=0.17.8",
+]
