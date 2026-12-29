@@ -27,7 +27,7 @@ async function api(path, method = "GET", data = undefined) {
   let response;
   let answer;
   try {
-    response = await fetch("/api/" + path, {
+    response = await fetch("api/" + path, {
       method,
       headers: data === undefined ? {} : { "Content-Type": "application/json" },
       body: data === undefined ? undefined : JSON.stringify(data),
@@ -125,6 +125,27 @@ function newPage() {
       "#/"));
 }
 
+function namesPage(settlement) {
+  const back = "#/s/" + settlement.id;
+  const title = el("input", { type: "text", name: "title", value: settlement.title });
+  const travellers = settlement.travellers.map((name) => el("input", { type: "text", value: name }));
+  show(
+    el("h1", { textContent: "Namen ändern" }),
+    form(
+      [
+        field("Name der Reise", title),
+        ...travellers.map((input, index) => field(`${index + 1}. Person`, input)),
+      ],
+      async () => {
+        await api("settlements/" + settlement.id, "PUT", {
+          title: title.value,
+          travellers: travellers.map((input) => input.value),
+        });
+        go(back);
+      },
+      back));
+}
+
 async function copy(text, place) {
   try {
     await navigator.clipboard.writeText(text);
@@ -176,7 +197,8 @@ function settlementPage(settlement) {
     el("div", { className: "actions" },
       button("Ausgabe eintragen", () => go(base + "/expense")),
       button("Rückzahlung eintragen", () => go(base + "/repayment"), "quiet"),
-      empty ? null : button("Text kopieren", () => copy(settlement.text, copied), "quiet")),
+      empty ? null : button("Text kopieren", () => copy(settlement.text, copied), "quiet"),
+      button("Namen ändern", () => go(base + "/names"), "quiet")),
     copied,
     el("ul", {}, ...rows));
 }
@@ -238,6 +260,7 @@ async function route() {
     if (current !== visit) return;
     if (page !== "s") return listPage(data);
     if (action === "expense" || action === "repayment") return entryPage(data, action, null);
+    if (action === "names") return namesPage(data);
     if (action === "edit") {
       const entry = data.entries.find((candidate) => candidate.id === entryId);
       if (entry) return entryPage(data, entry.type, entry);

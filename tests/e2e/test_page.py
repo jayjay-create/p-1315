@@ -127,6 +127,24 @@ class PageTest(unittest.TestCase):
         self.page.reload()
         expect(rows).to_have_count(2)
 
+    def test_a_mistyped_name_is_corrected_everywhere(self) -> None:
+        self.create("Bregsee", ["Anna", "Brnuo"])
+        self.enter("10", "Eis", "Brnuo")
+        self.click("Namen ändern")
+        expect(self.page.get_by_label("Name der Reise")).to_have_value("Bregsee")
+        self.page.get_by_label("Name der Reise").fill("Bergsee")
+        expect(self.page.get_by_label("2. Person")).to_have_value("Brnuo")
+        self.page.get_by_label("2. Person").fill("Bruno")
+        self.click("Speichern")
+        expect(self.page.get_by_role("heading")).to_contain_text("Bergsee")
+        expect(self.page.locator(".card")).to_contain_text(["Anna schickt Bruno"])
+        expect(self.page.locator("li")).to_contain_text(["Bruno hat bezahlt"])
+        self.click("Text kopieren")
+        expect(self.page.get_by_role("status")).to_contain_text("Kopiert")
+        text = self.page.evaluate("navigator.clipboard.readText()")
+        self.assertIn("Anna schickt Bruno 5,00 €", text)
+        self.assertNotIn("Brnuo", text)
+
     def test_what_is_missing_is_said_and_nothing_saved(self) -> None:
         self.create()
         self.click("Ausgabe eintragen")

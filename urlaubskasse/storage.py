@@ -47,6 +47,10 @@ class NotFound(Exception):
     """There is no such settlement or entry."""
 
 
+class Outdated(Exception):
+    """A change that no longer fits the names in the settlement."""
+
+
 def default_folder() -> Path:
     override = os.environ.get(FOLDER_VARIABLE)
     if override:
@@ -102,9 +106,27 @@ class Storage:
             self._write(settlement)
         return settlement
 
+    def rename(self, settlement_id: str, title: str, travellers: builtins.list[str]) -> Settlement:
+        """Correct the title and names; each traveller keeps their place in the list."""
+        with self._locked():
+            settlement = self.load(settlement_id)
+            if len(travellers) != len(settlement["travellers"]):
+                raise Outdated(settlement_id)
+            names = dict(zip(settlement["travellers"], travellers))
+            for entry in settlement["entries"]:
+                if entry["type"] == "expense":
+                    entry["payer"] = names[entry["payer"]]
+                    entry["participants"] = [names[name] for name in entry["participants"]]
+                else:
+                    entry["from"], entry["to"] = names[entry["from"]], names[entry["to"]]
+            settlement["title"], settlement["travellers"] = title, travellers
+            self._write(settlement)
+        return settlement
+
     def add_entry(self, settlement_id: str, entry: Entry) -> Settlement:
         with self._locked():
             settlement = self.load(settlement_id)
+            _fits(entry, settlement)
             settlement["entries"].append(entry)
             self._write(settlement)
         return settlement
@@ -114,6 +136,7 @@ class Storage:
         with self._locked():
             settlement = self.load(settlement_id)
             position = _position(settlement, entry["id"])
+            _fits(entry, settlement)
             settlement["entries"][position] = entry
             self._write(settlement)
         return settlement
@@ -169,6 +192,12 @@ def _position(settlement: Settlement, entry_id: str) -> int:
         if entry["id"] == entry_id:
             return position
     raise NotFound(entry_id)
+
+
+def _fits(entry: Entry, settlement: Settlement) -> None:
+    # The names may have been corrected since the entry was checked against them.
+    if not _entry(entry, settlement["travellers"]):
+        raise Outdated(settlement["id"])
 
 
 def _text(value: Any, limit: int) -> bool:

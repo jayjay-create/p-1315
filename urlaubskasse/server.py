@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import json
 import re
+import secrets
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib import resources
 from typing import Any, Callable
 
 from . import computing, forms, texts
 from .model import Entry, Settlement
-from .storage import Damaged, NotFound, Storage, new_id
+from .storage import Damaged, NotFound, Outdated, Storage, new_id
 
 HOST = "127.0.0.1"
 MAX_BODY = 64 * 1024
@@ -70,10 +71,13 @@ class Server(ThreadingHTTPServer):
     def __init__(self, storage: Storage) -> None:
         super().__init__((HOST, 0), Handler)
         self.storage = storage
+        # Only the address the program opens and prints holds this, so another
+        # account on this computer cannot read or change anything.
+        self.path = f"/{secrets.token_urlsafe(16)}/"
 
     @property
     def url(self) -> str:
-        return f"http://{HOST}:{self.server_port}/"
+        return f"http://{HOST}:{self.server_port}{self.path}"
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -97,14 +101,21 @@ class Handler(BaseHTTPRequestHandler):
 
     def _handle(self, action: Callable[[], None], changes: bool = False) -> None:
         if not self._ours(changes):
-            self._error(403, ["Diese Anfrage kommt nicht von der Urlaubskasse."])
+            self._error(
+                403,
+                ["Kein Zugang. Nimm die ganze Adresse aus dem Terminal-Fenster der Urlaubskasse."],
+            )
             return
+        # From here on the path as it is below the secret one.
+        self.path = self.path[len(self.server.path) - 1 :]
         try:
             action()
         except forms.Invalid as error:
             self._error(400, error.messages)
         except NotFound:
             self._error(404, ["Das gibt es nicht (mehr). Lade die Seite neu."])
+        except Outdated:
+            self._error(409, ["Die Namen wurden inzwischen geändert. Lade die Seite neu."])
         except Damaged as error:
             self._error(
                 409,
@@ -122,11 +133,17 @@ class Handler(BaseHTTPRequestHandler):
             self._error(500, [f"Das Speichern oder Lesen ging nicht: {error.strerror}."])
 
     def _ours(self, changes: bool) -> bool:
-        """Refuse what another web page open in the browser could send.
+        """Refuse what does not come from the page this run of the program opened.
 
-        The Host is checked on reading too: a foreign name that resolves to this
-        computer would otherwise let its page read the settlements.
+        The secret path keeps out whoever was not given the address. Host and
+        Origin keep out other web pages open in the browser. The Host is checked on
+        reading too: a foreign name that resolves to this computer would otherwise
+        let its page read the settlements.
         """
+        # The request line is read as Latin-1, so this gives back its bytes.
+        start = self.path[: len(self.server.path)].encode("latin-1")
+        if not secrets.compare_digest(start, self.server.path.encode("ascii")):
+            return False
         port = self.server.server_port
         host = self.headers.get("Host", "")
         if host not in (f"{HOST}:{port}", f"localhost:{port}"):
@@ -165,11 +182,16 @@ class Handler(BaseHTTPRequestHandler):
             raise NotFound(self.path)
 
     def _put(self) -> None:
-        match = _ENTRY.fullmatch(self.path)
-        if not match:
+        storage = self.server.storage
+        if match := _SETTLEMENT.fullmatch(self.path):
+            count = len(storage.load(match[1])["travellers"])
+            title, travellers = forms.names(self._body(), count)
+            self._json(200, view(storage.rename(match[1], title, travellers)))
+        elif match := _ENTRY.fullmatch(self.path):
+            entry = self._entry(match[1], match[2])
+            self._json(200, view(storage.change_entry(match[1], entry)))
+        else:
             raise NotFound(self.path)
-        entry = self._entry(match[1], match[2])
-        self._json(200, view(self.server.storage.change_entry(match[1], entry)))
 
     def _delete(self) -> None:
         match = _ENTRY.fullmatch(self.path)
@@ -179,7 +201,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _entry(self, settlement_id: str, entry_id: str) -> Entry:
         data = self._body()
-        # The travellers of a settlement never change, so reading them outside the lock is safe.
+        # Storage checks the entry again under its lock, should the names change meanwhile.
         travellers = self.server.storage.load(settlement_id)["travellers"]
         return forms.entry(data, travellers, entry_id)
 

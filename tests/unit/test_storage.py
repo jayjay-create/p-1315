@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import subprocess
+import sys
 import tempfile
 import threading
 import unittest
@@ -9,7 +11,21 @@ from pathlib import Path
 from unittest import mock
 
 from urlaubskasse.model import Entry
-from urlaubskasse.storage import Damaged, NotFound, Storage, default_folder, new_id
+from urlaubskasse.storage import Damaged, NotFound, Outdated, Storage, default_folder, new_id
+
+# What one of two running programs does: wait until both are ready, then save.
+PROGRAM = """
+import sys
+from pathlib import Path
+from urlaubskasse.storage import Storage, new_id
+
+storage = Storage(Path(sys.argv[1]))
+print("ready", flush=True)
+sys.stdin.readline()
+for _ in range(100):
+    storage.add_entry(sys.argv[2], {"id": new_id(), "type": "expense", "title": "Eis",
+        "cents": 100, "payer": "Anna", "participants": ["Anna"]})
+"""
 
 
 def expense(title: str, cents: int = 1000) -> Entry:
@@ -66,13 +82,16 @@ class StorageTest(unittest.TestCase):
         for entry in (first, middle, last):
             self.storage.add_entry(settlement["id"], entry)
 
+        before = self.storage.load(settlement["id"])
         changed = expense("Neu", 250)
         changed["id"] = middle["id"]
         self.storage.change_entry(settlement["id"], changed)
-        self.assertEqual(self.storage.load(settlement["id"])["entries"], [first, changed, last])
+        expected = {**before, "entries": [first, changed, last]}
+        self.assertEqual(self.storage.load(settlement["id"]), expected)
 
         self.storage.delete_entry(settlement["id"], middle["id"])
-        self.assertEqual(self.storage.load(settlement["id"])["entries"], [first, last])
+        expected = {**before, "entries": [first, last]}
+        self.assertEqual(self.storage.load(settlement["id"]), expected)
         self.assertEqual(self.bytes_of(other["id"]), untouched)
         self.assertEqual(
             sorted(p.name for p in self.folder.iterdir()),
@@ -110,7 +129,76 @@ class StorageTest(unittest.TestCase):
                 self.assertIn(sound["id"], [s["id"] for s in settlements])
                 self.assertEqual(path.read_bytes(), content)
 
+    def test_correcting_names_changes_them_everywhere_and_nothing_else(self) -> None:
+        other = self.storage.create("Meer", ["Anna", "Brnuo"])
+        untouched = self.bytes_of(other["id"])
+        settlement = self.storage.create("Bregsee", ["Anna", "Brnuo", "Clara"])
+        paid = expense("Boot")
+        paid = {**paid, "payer": "Brnuo", "participants": ["Brnuo", "Clara"]}  # type: ignore
+        returned: Entry = {
+            "id": new_id(),
+            "type": "repayment",
+            "cents": 100,
+            "from": "Clara",
+            "to": "Brnuo",
+        }
+        self.storage.add_entry(settlement["id"], paid)
+        self.storage.add_entry(settlement["id"], returned)
+        before = self.storage.load(settlement["id"])
+
+        # Two names change places as well, to show that each is replaced once.
+        self.storage.rename(settlement["id"], "Bergsee", ["Clara", "Bruno", "Anna"])
+        expected = {
+            **before,
+            "title": "Bergsee",
+            "travellers": ["Clara", "Bruno", "Anna"],
+            "entries": [
+                {**paid, "payer": "Bruno", "participants": ["Bruno", "Anna"]},
+                {**returned, "from": "Anna", "to": "Bruno"},
+            ],
+        }
+        self.assertEqual(self.storage.load(settlement["id"]), expected)
+        self.assertEqual(self.bytes_of(other["id"]), untouched)
+
+    def test_what_no_longer_fits_the_names_is_not_saved(self) -> None:
+        settlement = self.storage.create("Bergsee", ["Anna", "Brnuo"])
+        entry = expense("Boot")
+        entry = {**entry, "participants": ["Anna", "Brnuo"]}  # type: ignore
+        self.storage.add_entry(settlement["id"], entry)
+        self.storage.rename(settlement["id"], "Bergsee", ["Anna", "Bruno"])
+        before = self.bytes_of(settlement["id"])
+        late: Entry = {**entry, "id": new_id()}  # type: ignore
+        with self.assertRaises(Outdated):
+            self.storage.add_entry(settlement["id"], late)
+        with self.assertRaises(Outdated):
+            self.storage.change_entry(settlement["id"], entry)
+        with self.assertRaises(Outdated):
+            self.storage.rename(settlement["id"], "Bergsee", ["Anna"])
+        self.assertEqual(self.bytes_of(settlement["id"]), before)
+
     def test_two_programs_at_once_lose_nothing(self) -> None:
+        settlement = self.storage.create("Bergsee", ["Anna", "Ben"])
+        command = [sys.executable, "-B", "-c", PROGRAM, str(self.folder), settlement["id"]]
+        root = Path(__file__).parents[2]
+        programs = [
+            subprocess.Popen(
+                command, cwd=root, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True
+            )
+            for _ in range(2)
+        ]
+        for program in programs:
+            assert program.stdout is not None
+            self.assertEqual(program.stdout.readline(), "ready\n")
+        for program in programs:
+            assert program.stdin is not None
+            program.stdin.write("go\n")
+            program.stdin.flush()
+        for program in programs:
+            program.communicate(timeout=60)
+            self.assertEqual(program.returncode, 0)
+        self.assertEqual(len(self.storage.load(settlement["id"])["entries"]), 200)
+
+    def test_two_requests_at_once_lose_nothing(self) -> None:
         settlement = self.storage.create("Bergsee", ["Anna", "Ben"])
 
         def add_some() -> None:

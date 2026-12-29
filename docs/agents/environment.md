@@ -6,8 +6,9 @@ No run costs money. No service has to be up for development or tests.
 ## Running the program
 
 `./Urlaubskasse.command` (or `python3 -m urlaubskasse` in the project folder) serves
-the page on `127.0.0.1`, on a free port it prints, opens the default browser and
-keeps its terminal occupied until it is ended. It needs Python 3.9 or newer and
+the page on `127.0.0.1`, on a free port and under a secret path that is new at every
+start. It prints that address, opens it in the default browser and keeps its terminal
+occupied until it is ended. Without the secret path every request is refused. It needs Python 3.9 or newer and
 nothing outside the standard library.
 
 Settings, both through the environment:

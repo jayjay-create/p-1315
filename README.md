@@ -30,6 +30,12 @@ may access your "Dokumente" folder: click "Erlauben". If it was refused, allow i
 under the Apple menu, "Systemeinstellungen", "Datenschutz & Sicherheit",
 "Dateien & Ordner", "Terminal".
 
+If no browser opens, or you have closed the tab, copy the whole address that the
+terminal window shows after "Seite im Browser:" (mark it with the mouse, then ⌘ and C)
+and paste it into your browser's address line. The address holds a secret that is new
+at every start, so that nobody else using this Mac can get at your settlements while
+the program runs. Do not pass it on. A shortened or older address does not work.
+
 The program uses the Python on your Mac and needs nothing else installed to run.
 
 ### End the program
@@ -42,8 +48,10 @@ program. Everything you have saved stays.
 ### From day to day
 
 - At the start of a holiday, click "Neue Abrechnung", give the trip a name and type
-  the travellers' names, one per line. The names cannot be changed or added to later,
-  so check that nobody is missing.
+  the travellers' names, one per line. Nobody can be added or removed later, so
+  check that nobody is missing.
+- A mistyped trip name or traveller name is put right with "Namen ändern"; the new
+  name then shows everywhere.
 - In the evening, click "Ausgabe eintragen" for everything that was paid: the amount,
   what for, who paid, and for whom. Everybody is ticked; untick who does not take
   part. The payer need not take part. A bill with both wine and food is two expenses.

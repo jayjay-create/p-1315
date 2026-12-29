@@ -78,6 +78,14 @@ def settlement(data: Any) -> tuple[str, list[str]]:
     return title, travellers
 
 
+def names(data: Any, count: int) -> tuple[str, list[str]]:
+    """Corrected title and names of a settlement that has `count` travellers."""
+    title, travellers = settlement(data)
+    if len(travellers) != count:
+        raise Invalid([f"Es müssen {count} Namen bleiben, keiner darf leer sein."])
+    return title, travellers
+
+
 def entry(data: Any, travellers: list[str], entry_id: str) -> Entry:
     data = data if isinstance(data, dict) else {}
     messages: list[str] = []

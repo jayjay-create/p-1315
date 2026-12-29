@@ -9,6 +9,7 @@ import threading
 import unittest
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from urlaubskasse.server import Server
 from urlaubskasse.storage import Storage
@@ -24,6 +25,8 @@ class ServerTest(unittest.TestCase):
         self.addCleanup(self.server.server_close)
         self.addCleanup(self.server.shutdown)
         self.own = f"127.0.0.1:{self.server.server_port}"
+        # The path of the address the program opens, without its last slash.
+        self.secret = urlsplit(self.server.url).path.rstrip("/")
 
     def request(
         self,
@@ -32,6 +35,7 @@ class ServerTest(unittest.TestCase):
         data: Any = None,
         headers: dict[str, str] | None = None,
         body: bytes | None = None,
+        secret: str | None = None,
     ) -> tuple[int, Any]:
         if headers is None:
             headers = {"Host": self.own, "Origin": f"http://{self.own}"}
@@ -39,6 +43,7 @@ class ServerTest(unittest.TestCase):
             body = json.dumps(data).encode()
         connection = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=10)
         self.addCleanup(connection.close)
+        path = (self.secret if secret is None else secret) + path
         connection.putrequest(method, path, skip_host=True)
         for name, value in headers.items():
             connection.putheader(name, value)
@@ -160,6 +165,61 @@ class ServerTest(unittest.TestCase):
         for path in ("/", "/api/settlements"):
             headers = {"Host": "evil.example"}
             self.assertEqual(self.request("GET", path, headers=headers)[0], 403)
+
+    def test_without_the_secret_nothing_is_read_or_changed(self) -> None:
+        settlement = self.create()
+        base = f"/api/settlements/{settlement}"
+        _, answer = self.request("POST", f"{base}/entries", self.expense())
+        entry = f"{base}/entries/{answer['entries'][0]['id']}"
+        before = self.saved()
+        other = Server(Storage(self.folder))
+        self.addCleanup(other.server_close)
+        another_run = urlsplit(other.url).path.rstrip("/") or "/another"
+        meer = {"title": "Meer", "travellers": ["Anna", "Ben"]}
+        for secret in ("", "/wrong", another_run, self.secret[:-1] or "/x"):
+            for method, path, data in (
+                ("GET", "/", None),
+                ("GET", "/app.js", None),
+                ("GET", "/api/settlements", None),
+                ("GET", base, None),
+                ("POST", "/api/settlements", meer),
+                ("PUT", base, meer),
+                ("POST", f"{base}/entries", self.expense()),
+                ("PUT", entry, self.expense(amount="1")),
+                ("DELETE", entry, None),
+            ):
+                with self.subTest(secret=secret, method=method, path=path):
+                    status, answer = self.request(method, path, data, secret=secret)
+                    self.assertEqual(status, 403)
+                    self.assertNotIn("Anna", str(answer))
+        self.assertEqual(self.saved(), before)
+
+    def test_names_and_title_are_corrected(self) -> None:
+        base = f"/api/settlements/{self.create()}"
+        self.request("POST", f"{base}/entries", self.expense())
+        status, answer = self.request("PUT", base, {"title": "Meer", "travellers": ["Anna", "Udo"]})
+        self.assertEqual(status, 200)
+        self.assertEqual((answer["title"], answer["travellers"]), ("Meer", ["Anna", "Udo"]))
+        self.assertEqual(answer["transfers"][0]["from"], "Udo")
+        self.assertIn("Udo schickt Anna", answer["text"])
+        self.assertNotIn("Ben", answer["text"])
+
+        before = self.saved()
+        for title, travellers in (
+            ("", ["Anna", "Udo"]),
+            ("x" * 101, ["Anna", "Udo"]),
+            ("Meer", ["Anna", "x" * 41]),
+            ("Meer", ["Anna", "anna"]),
+            ("Meer", ["Anna", ""]),
+            ("Meer", ["Anna"]),
+            ("Meer", ["Anna", "Udo", "Clara"]),
+        ):
+            with self.subTest(title=title, travellers=travellers):
+                data = {"title": title, "travellers": travellers}
+                status, answer = self.request("PUT", base, data)
+                self.assertEqual(status, 400)
+                self.assertTrue(answer["errors"])
+        self.assertEqual(self.saved(), before)
 
     def test_a_damaged_file_is_reported_and_not_overwritten(self) -> None:
         settlement = self.create()
